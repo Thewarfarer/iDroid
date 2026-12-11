@@ -244,6 +244,13 @@ final class Gpu {
         b.environment().put("HOME", dir.getPath());
         if (small) b.environment().put("M2V_SMALL_FLOOR", "1");
         b.environment().put("TMPDIR", new File(dir, "tmp").getPath());
+        // For debugging, a file gpu-host.env beside the root, NAME=VALUE a line: the host's
+        // environment (REIMS_VGPU_LOG=warn,reims_vgpu::trip=debug for each command buffer's
+        // stage times), as HOST_ENV gives it to scripts/boot-gpu.sh's host.
+        for (String line : Kernel.lines(new File(dir.getParentFile(), "gpu-host.env"))) {
+            int eq = line.indexOf('=');
+            if (eq > 0) b.environment().put(line.substring(0, eq), line.substring(eq + 1));
+        }
         return b.start();
     }
 
