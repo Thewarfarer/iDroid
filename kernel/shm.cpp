@@ -16,6 +16,7 @@
 #include <new>
 #include <ctime>
 
+#include "commpage.h"
 #include "log.h"
 
 namespace idroid::shm {
@@ -63,11 +64,7 @@ inline uint64_t ticks() {
   asm volatile("mrs %0, cntvct_el0" : "=r"(t));
   return t;
 }
-inline uint64_t tick_rate() {
-  uint64_t f;
-  asm volatile("mrs %0, cntfrq_el0" : "=r"(f));
-  return f;
-}
+inline uint64_t tick_rate() { return commpage::host_rate(); }
 
 // Does thread `tid` (of any process) still run? /proc/<tid>/stat: "pid (comm) state ...";
 // a zombie (a main thread that ended, a process nobody has reaped yet) holds nothing.

@@ -11,4 +11,7 @@ inline constexpr uint64_t kTimebaseNumer = 125, kTimebaseDenom = 3;
 inline constexpr uint64_t kFrequency = 24000000;
 uint64_t frequency();
 uint64_t absolute_time();
+// The host counter's (CNTVCT_EL0's) rate in Hz: CNTFRQ_EL0, or measured where the firmware left
+// it 0. Read once as the program starts, so a signal handler may call it.
+uint64_t host_rate();
 }  // namespace idroid::commpage

@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "commpage.h"
 #include "log.h"
 #include "vm.h"
 
@@ -215,18 +216,15 @@ void init() {
 // The host lets a guest read these counters only where its kernel enables them at EL0 (CNTKCTL_EL1),
 // and Android leaves the physical counter off: a guest that times its frames reads CNTPCT_EL0 and
 // takes SIGILL. Both counters count the same ticks at the same rate, so the physical one answers
-// with the virtual one's reading, and CNTFRQ_EL0 with the host's rate.
+// with the virtual one's reading, and CNTFRQ_EL0 with the host's rate (commpage::host_rate, which
+// is measured where the firmware left the register 0).
 static uint64_t host_counter() {
   uint64_t v;
   asm volatile("isb; mrs %0, cntvct_el0" : "=r"(v));
   return v;
 }
 
-static uint64_t host_frequency() {
-  uint64_t f;
-  asm volatile("mrs %0, cntfrq_el0" : "=r"(f));
-  return f;
-}
+static uint64_t host_frequency() { return commpage::host_rate(); }
 
 bool emulate(ucontext_t* uc) {
   auto& m = uc->uc_mcontext;
