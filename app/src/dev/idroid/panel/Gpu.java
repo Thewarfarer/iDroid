@@ -315,8 +315,15 @@ final class Gpu {
     private static List<String> options(Context c, File home) {
         List<String> o = new ArrayList<>();
         Collections.addAll(o, "--gpu", SOCKET);
+        // cameracaptured draws on the GPU only where the camera provider is there and a file
+        // gpu-camera beside the root asks for it. On the Xclipse 920 (Galaxy S23 FE) it makes
+        // compute pipelines by the hundred a second, some of which the translator refuses
+        // (StyleEngine::Apply, postDemosaicProcStage_dotFix), and each holds the host's one
+        // control ring, so backboardd waited seconds for every frame and the boot stayed on
+        // the Apple logo. Kept from the GPU, the camera aborts in CMCapture ('Output can't be
+        // nil', #231): the camera for the rest of the system.
         File cameraProvider = new File(home, "root/System/Library/MediaCapture/ISP.mediacapture");
-        if (!cameraProvider.isFile())
+        if (!cameraProvider.isFile() || !new File(home, "gpu-camera").exists())
             Collections.addAll(o, "--gpu-not", "cameracaptured");
         Collections.addAll(o, "--guest-env", "CA_DISABLE_PRECOMPILED_PIPELINES=1",
                 "--guest-env", "CA_DISABLE_COMPRESSED_CG_IMAGES=1",
