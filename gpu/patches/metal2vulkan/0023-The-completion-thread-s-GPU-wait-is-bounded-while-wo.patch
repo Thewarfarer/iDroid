@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: TheWarfarer <101476791+Thewarfarer@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 22:40:21 +0530
+Subject: [PATCH] The completion thread's GPU wait is bounded while work is in
+ flight
+
+A VK_SEMAPHORE_WAIT_ANY_BIT host wait on the progress semaphore, the watched
+events' and the host's wake is to return once any one reaches its value.
+Samsung's Xclipse 920 driver (Exynos 2200, Vulkan 1.3.231) returns late: a
+command buffer of 40 ms of the GPU's time retired 37 to 83 seconds after it
+ran (gpu-host: WaitCompletions 2x83174.9ms for 2 command buffers, 40.7 ms of
+the GPU's time), so backboardd and the wallpaper's extension stalled at boot
+and iOS stayed on the Apple logo. The wait returned only when the host's wake
+moved, at the next submit, which a process waiting for its completion does
+not make.
+
+The wait now times out after 2 ms, and the round reads the semaphores again,
+as after any wake: a timeout was already a round. A thread with nothing in
+flight still waits on the host's condition alone.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Signed-off-by: TheWarfarer <101476791+Thewarfarer@users.noreply.github.com>
+---
+ crates/metal2vulkan-runtime/src/complete.rs | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/complete.rs b/crates/metal2vulkan-runtime/src/complete.rs
+index 638cbd9eeb0cd19b3c9f8e8156009d7247fe6a54..0c4c0a79051cdc04f4607f696aac3eaeef0a013c 100644
+--- a/crates/metal2vulkan-runtime/src/complete.rs
++++ b/crates/metal2vulkan-runtime/src/complete.rs
+@@ -44,6 +44,16 @@ use std::time::{Duration, Instant};
+ /// [`wait_through`] pauses after a failed call before it calls again.
+ const LOSS_POLL: Duration = Duration::from_millis(100);
+ 
++/// How long the completion thread's wait on the GPU lasts at most while work is in flight. A
++/// `VK_SEMAPHORE_WAIT_ANY_BIT` host wait is to return once any of its semaphores reaches its
++/// value, but a driver whose wait sees a signal late (Samsung's Xclipse 920 driver, 1.3.231: a
++/// command buffer of 40 ms of the GPU's time retired 37 to 83 seconds after it ran) holds the
++/// thread until another semaphore of the wait moves, the host's wake, that is the next submit;
++/// a process that waits for the completion submits nothing, and stalls. With a bound the round
++/// reads the semaphores again itself, as it does after any wake; an idle thread still waits on
++/// the host's condition alone.
++const COMPLETION_POLL: Duration = Duration::from_millis(2);
++
+ /// Calls `wait`, a host wait on what the GPU has pending, again until it succeeds or the device
+ /// is lost: a loss it reports, or one the runtime has seen, leaves nothing pending (Lost Device:
+ /// "a return value of VK_ERROR_DEVICE_LOST is equivalent to VK_SUCCESS"), while a failure for want
+@@ -996,8 +1006,9 @@ pub(crate) fn run(core: Arc<Core>) {
+             .semaphores(&semaphores)
+             .values(&values);
+         // SAFETY: every semaphore is a timeline semaphore of the device, live while the state
+-        // holds its event or the core lives.
+-        let result = unsafe { device.wait_semaphores(&wait, u64::MAX) };
++        // holds its event or the core lives. A timeout is a round like a wake
++        // ([`COMPLETION_POLL`]).
++        let result = unsafe { device.wait_semaphores(&wait, nanos(COMPLETION_POLL)) };
+         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+         core.counters.event_read(crate::counters::event_step::WAKE);
+         state = done.lock();
