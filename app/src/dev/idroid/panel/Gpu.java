@@ -113,7 +113,7 @@ final class Gpu {
                     Log.i(TAG, "the GPU's host is up (" + name(which)
                             + (small ? ", for the apps alone" : "") + ")");
                     remember(c, home, which);
-                    List<String> o = options(c, home, which);
+                    List<String> o = options(c, home);
                     if (small) Collections.addAll(o, "--gpu-not", "backboardd");
                     return o;
                 }
@@ -349,21 +349,16 @@ final class Gpu {
     }
 
     /** What scripts/boot-gpu.sh gives ikernel, and why, is said there. */
-    private static List<String> options(Context c, File home, String which) {
+    private static List<String> options(Context c, File home) {
         List<String> o = new ArrayList<>();
         Collections.addAll(o, "--gpu", SOCKET);
-        // cameracaptured draws on the GPU only where the camera provider is there, and the host
-        // has RADV or a file gpu-camera beside the root asks for it. With Samsung's driver on the
-        // Xclipse 920 (Galaxy S23 FE) it makes compute pipelines by the hundred a second, some of
-        // which the translator refuses (StyleEngine::Apply, postDemosaicProcStage_dotFix), and
-        // each holds the host's one control ring, so backboardd waited seconds for every frame
-        // and the boot stayed on the Apple logo. With RADV it runs a steady 80-odd command
-        // buffers a second and the viewfinder shows the camera's picture. Kept from the GPU, the
-        // camera aborts in CMCapture ('Output can't be nil', #231): the camera for the rest of
-        // the system.
+        // cameracaptured is off the GPU only with no ISP provider: with one, its Metal
+        // device is what preview draws through, and excluding it crash-loops the daemon
+        // ('Output can't be nil'). The retry cost of its refused pipelines (hundreds of
+        // creations a second, each a full translation in the host) is handled host-side,
+        // where gpu-host caches refused pipeline creates instead of re-translating them.
         File cameraProvider = new File(home, "root/System/Library/MediaCapture/ISP.mediacapture");
-        boolean cameraOnGpu = which.equals("radv") || new File(home, "gpu-camera").exists();
-        if (!cameraProvider.isFile() || !cameraOnGpu)
+        if (!cameraProvider.isFile())
             Collections.addAll(o, "--gpu-not", "cameracaptured");
         Collections.addAll(o, "--guest-env", "CA_DISABLE_PRECOMPILED_PIPELINES=1",
                 "--guest-env", "CA_DISABLE_COMPRESSED_CG_IMAGES=1",
