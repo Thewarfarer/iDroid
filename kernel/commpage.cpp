@@ -35,15 +35,17 @@ uint64_t monotonic_raw_ns() {
   return static_cast<uint64_t>(ts.tv_sec) * 1000000000ull + static_cast<uint64_t>(ts.tv_nsec);
 }
 
-// The counter's rate. CNTFRQ_EL0 is the firmware's to set, and some leave it 0: the Exynos 2200
-// (Galaxy S23 FE) reads 0 while its counter runs at 25.6 MHz, the rate Linux takes from the
-// device tree. Every time of the guest's divides by this rate, so a 0 left the Mach clock
-// standing and its timers late. Then the counter is measured against the host's raw monotonic
-// clock over 20 ms and rounded to 100 kHz, which the counters' rates are multiples of.
+// The counter's rate. CNTFRQ_EL0 is the firmware's to set, and not every firmware sets it
+// right: the Exynos 2200 (Galaxy S23 FE), whose counter runs at 25.6 MHz (the rate Linux takes
+// from the device tree), read 0 in one process and 3,460,198,106 in ikernel the same day.
+// Every time of the guest's divides by this rate: a 0 left the Mach
+// clock standing, the other ran it 135 times slow (Core Animation drew a frame a second). So
+// the counter is measured against the host's raw monotonic clock over 20 ms and rounded to
+// 100 kHz, which the counters' rates are multiples of; the register's rate is taken where it
+// is within 1% of that.
 uint64_t cntfrq() {
   uint64_t f;
   asm volatile("mrs %0, cntfrq_el0" : "=r"(f));
-  if (f) return f;
   const uint64_t ns0 = monotonic_raw_ns(), c0 = cntvct();
   struct timespec pause = {0, 20 * 1000 * 1000};
   while (nanosleep(&pause, &pause) != 0) {
@@ -51,7 +53,9 @@ uint64_t cntfrq() {
   const uint64_t c1 = cntvct(), ns1 = monotonic_raw_ns();
   const uint64_t ns = ns1 > ns0 ? ns1 - ns0 : 1;
   const uint64_t rate = static_cast<uint64_t>(static_cast<__uint128_t>(c1 - c0) * 1000000000ull / ns);
-  return (rate + 50000) / 100000 * 100000;
+  const uint64_t measured = (rate + 50000) / 100000 * 100000;
+  if (f && f / 100 * 99 <= measured && measured <= f / 100 * 101) return f;
+  return measured;
 }
 
 const uint64_t host_frequency = cntfrq();
