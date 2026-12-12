@@ -436,3 +436,49 @@ func TestLocationdIsThePhonesAlone(t *testing.T) {
 		}
 	}
 }
+
+// The App Store's daemons, which an older prune disabled (issue #804), come out of a root's
+// disabled.plist again, and what is still disabled stays there. No label is both disabled and
+// back on.
+func TestAppStoreDaemonsBackOn(t *testing.T) {
+	back := map[string]bool{}
+	for _, label := range launchdReenabledLabels {
+		back[label] = true
+	}
+	for _, label := range launchdDisabledLabels {
+		if back[label] {
+			t.Errorf("%s is both disabled and back on", label)
+		}
+	}
+	db := filepath.Join(t.TempDir(), "com.apple.xpc.launchd")
+	store := []string{"com.apple.amsaccountsd", "com.apple.appstored", "com.apple.itunesstored", "com.apple.jetpackassetd"}
+	old := map[string]any{"com.apple.bookassetd": true}
+	for _, label := range store {
+		old[label] = true
+	}
+	if err := os.MkdirAll(db, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePlist(filepath.Join(db, "disabled.plist"), old); err != nil {
+		t.Fatal(err)
+	}
+	if err := disableDaemons(db, false); err != nil {
+		t.Fatal(err)
+	}
+	var disabled map[string]any
+	raw, err := os.ReadFile(filepath.Join(db, "disabled.plist"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plist.Unmarshal(raw, &disabled); err != nil {
+		t.Fatal(err)
+	}
+	for _, label := range store {
+		if _, off := disabled[label]; off {
+			t.Errorf("%s still disabled", label)
+		}
+	}
+	if _, off := disabled["com.apple.bookassetd"]; !off {
+		t.Error("bookassetd no longer disabled")
+	}
+}
