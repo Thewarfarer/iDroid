@@ -44,6 +44,7 @@ namespace idroid::proc {
 const char* g_guest_env[16];
 int g_nguest_env = 0;
 const char* g_panel_env = nullptr;
+int g_jetsam_at = 12;
 namespace {
 
 namespace d = idroid::darwin;
@@ -425,8 +426,8 @@ void shed_under_pressure() {
   if (pct < 0) pct = 0;
   if (pct > 100) pct = 100;
   g->mem_level = static_cast<int32_t>(pct);
-  if (pct >= 12) return;
-  const bool severe = pct < 6;
+  if (pct >= g_jetsam_at) return;
+  const bool severe = pct < g_jetsam_at / 2;
 
   struct Victim {
     int32_t pid;

@@ -348,6 +348,15 @@ final class Gpu {
                 ? c.getString(R.string.gpu_detail_missing) : detail.toString());
     }
 
+    /**
+     * The low-RAM switch, for a phone of 8 GB or less (#586): a file low-ram beside the root.
+     * With it the guest's processes are shed earlier (Kernel, --jetsam-at) and cameracaptured
+     * stays off the GPU (options), so the iOS Camera does not work; without it, neither.
+     */
+    static boolean lowRam(File home) {
+        return new File(home, "low-ram").exists();
+    }
+
     /** What scripts/boot-gpu.sh gives ikernel, and why, is said there. */
     private static List<String> options(Context c, File home) {
         List<String> o = new ArrayList<>();
@@ -357,8 +366,10 @@ final class Gpu {
         // ('Output can't be nil'). The retry cost of its refused pipelines (hundreds of
         // creations a second, each a full translation in the host) is handled host-side,
         // where gpu-host caches refused pipeline creates instead of re-translating them.
+        // The low-RAM switch keeps it from the GPU too: there it holds about 480 MB of the host's
+        // memory whether or not the Camera is open (#586), and the Camera does not work then.
         File cameraProvider = new File(home, "root/System/Library/MediaCapture/ISP.mediacapture");
-        if (!cameraProvider.isFile())
+        if (!cameraProvider.isFile() || lowRam(home))
             Collections.addAll(o, "--gpu-not", "cameracaptured");
         Collections.addAll(o, "--guest-env", "CA_DISABLE_PRECOMPILED_PIPELINES=1",
                 "--guest-env", "CA_DISABLE_COMPRESSED_CG_IMAGES=1",

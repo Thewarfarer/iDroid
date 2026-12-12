@@ -92,6 +92,14 @@ final class Kernel {
             cmd.add("--panel-port");
             cmd.add(String.valueOf(port));
         }
+        // The low-RAM switch (a file low-ram beside the root, Gpu.lowRam): guest processes are
+        // shed while a quarter of Android's memory is still free, not an eighth. On an 8 GB phone
+        // an eighth is already deep in swap, and Android's own killer takes widget extensions
+        // first (#586). ikernel.args, after this, can say otherwise.
+        if (Gpu.lowRam(home)) {
+            cmd.add("--jetsam-at");
+            cmd.add("25");
+        }
         cmd.addAll(extra);
         boolean requestsGpu = BootStats.requestsGpu(cmd);
         java.util.List<String> program = lines(new File(home, "ikernel.run"));

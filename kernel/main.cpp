@@ -43,7 +43,7 @@ namespace {
 void usage() {
   fprintf(stderr,
           "usage: ikernel --root DIR [--log trap,missing,load,vm,path] [-e KEY=VALUE]... "
-          "[--panel-port N] [--refresh HZ] [--gpu SOCKET | --gpu-record FILE] [--gpu-not PROGRAM]... "
+          "[--panel-port N] [--refresh HZ] [--jetsam-at PCT] [--gpu SOCKET | --gpu-record FILE] [--gpu-not PROGRAM]... "
           "[--scratch DIR] [--battery-socket PATH] [--torch-socket PATH] "
           "/guest/program [args...]\n");
   exit(2);
@@ -132,6 +132,12 @@ int main(int argc, char** argv) {
         snprintf(beat, sizeof beat, "CA_HEARTBEAT_RATE=%d", hz);
         proc::g_panel_env = beat;
       }
+    }
+    else if (!strcmp(argv[i], "--jetsam-at") && i + 1 < argc) {
+      // The host's available memory, in percent, under which guest processes are shed
+      // (proc.cpp, shed_under_pressure): 12 unless asked, the app's low-RAM switch asks more.
+      const int pct = atoi(argv[++i]);
+      if (pct >= 2 && pct <= 50) proc::g_jetsam_at = pct;
     }
     else if (!strcmp(argv[i], "--gpu-record") && i + 1 < argc) gpu_record = argv[++i];
     else if (!strcmp(argv[i], "--gpu") && i + 1 < argc) gpu_host = argv[++i];
