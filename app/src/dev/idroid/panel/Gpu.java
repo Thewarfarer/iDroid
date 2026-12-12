@@ -48,15 +48,22 @@ final class Gpu {
      * as Qualcomm's for the Adreno 740 is (no shaderInt64).
      */
     static final String TURNIP = "libvulkan_freedreno.so";
+    /**
+     * Mesa's RADV for Samsung's Xclipse (scripts/fetch-radv.sh), where the package carries it:
+     * the driver the host takes on an Exynos first, through the same loader as Turnip. Samsung's
+     * own takes the Xclipse 920 too, but draws Core Animation's materials (the dock, widgets,
+     * the Today view's backdrop) as noise and flashing colour; RADV draws them right.
+     */
+    static final String RADV = "libvulkan_radeon.so";
     private static final String SHIM = "libidroid_vulkan.so";
-    /** Beside the root: the driver the last host that took a device had, "turnip" or "system". */
+    /** Beside the root: the driver the last host that took a device had, "radv", "turnip" or "system". */
     private static final String DRIVER = "gpu-driver";
 
     /**
      * Starts the host and returns ikernel's options for a boot that draws with it; none
      * where there is no host to start (a package built without it, a file `no-gpu` beside
      * the root, a GPU the library does not take): iOS then draws on the CPU. The driver the
-     * last boot's host had is tried first, then the other, where the package carries Turnip.
+     * last boot's host had is tried first, then the others the package carries (`drivers`).
      * A watch's system asks less of a GPU than a phone's: where no driver's device is over
      * metal2vulkan's floor, its host is tried once more under the small floor (floor.rs,
      * `small`: ARM's Mali-G78 is over that one), and then draws for the apps alone, the window
@@ -78,7 +85,7 @@ final class Gpu {
             boolean watch = Device.current(c) == Device.WATCH;
             boolean stuck = false;
             for (int pass = 0; pass < (watch ? 2 : 1) && !stuck; pass++)
-            for (boolean turnip : drivers(c, home)) {
+            for (String which : drivers(c, home)) {
                 boolean small = pass == 1;
                 // The frames go to this app's window through the relay the package carries for a
                 // host of another user (the development boot's): for this one it only connects.
@@ -87,7 +94,7 @@ final class Gpu {
                 // the driver's, so that they can change them.
                 List<String> cmd = new ArrayList<>();
                 cmd.add(host.getPath());
-                cmd.addAll(driver(c, turnip));
+                cmd.addAll(driver(c, which));
                 List<String> flags = Kernel.lines(new File(home, "gpu-host.args"));
                 if (flags.isEmpty()) cmd.add("-v"); else cmd.addAll(flags);
                 // The pictures are the guest's panel (--mode): the app lays the panel out by
@@ -103,15 +110,15 @@ final class Gpu {
                 Process p = launch(cmd, dir, log, small);
                 // It listens once it has its device: a moment where there is one.
                 if (listens(p, log, from, SOCKET)) {
-                    Log.i(TAG, "the GPU's host is up (" + (turnip ? "Turnip" : "the device's driver")
+                    Log.i(TAG, "the GPU's host is up (" + name(which)
                             + (small ? ", for the apps alone" : "") + ")");
-                    remember(c, home, turnip);
+                    remember(c, home, which);
                     List<String> o = options(c, home);
                     if (small) Collections.addAll(o, "--gpu-not", "backboardd");
                     return o;
                 }
                 boolean ended = end(p);
-                Log.w(TAG, "the GPU's host did not start with " + (turnip ? "Turnip" : "the device's driver"));
+                Log.w(TAG, "the GPU's host did not start with " + name(which));
                 // One that has not ended may still hold the socket: no other is tried.
                 if (!ended) { stuck = true; break; }
             }
@@ -128,8 +135,8 @@ final class Gpu {
     /**
      * Can this device's GPU draw for iOS? The host is started as a boot starts it (without
      * the display, on a socket of its own) and asked nothing: it listens once the library
-     * has taken the device. With the device's driver, then with Turnip where the package
-     * carries it. A few seconds; not on the main thread.
+     * has taken the device. With each of `drivers`' in turn (RADV on an Exynos, the device's
+     * own, Turnip where the package carries it). A few seconds; not on the main thread.
      */
     static Probe probe(Context c) {
         File host = new File(c.getApplicationInfo().nativeLibraryDir, HOST);
@@ -142,17 +149,17 @@ final class Gpu {
             boolean watch = Device.current(c) == Device.WATCH;
             boolean stuck = false;
             for (int pass = 0; pass < (watch ? 2 : 1) && !stuck; pass++)
-            for (boolean turnip : drivers(c, null)) {
+            for (String which : drivers(c, null)) {
                 List<String> cmd = new ArrayList<>();
                 cmd.add(host.getPath());
-                cmd.addAll(driver(c, turnip));
+                cmd.addAll(driver(c, which));
                 Collections.addAll(cmd, "-v", SOCKET + "-probe");
                 long from = log.length();
                 Process p = launch(cmd, dir, log, pass == 1);
                 boolean up = listens(p, log, from, SOCKET + "-probe");
                 boolean ended = end(p);
                 if (up) {
-                    remember(c, home, turnip);
+                    remember(c, home, which);
                     return pass == 1 ? Probe.APPS : Probe.YES;
                 }
                 if (!ended) { stuck = true; break; }
@@ -165,25 +172,45 @@ final class Gpu {
     }
 
     /**
-     * The drivers to try, in order: false for the device's own, true for Turnip. Turnip only
-     * where the package carries it; first where the last host that took a device had it, with
-     * this package and this system (`home`'s record, stamped: an update of either can change
-     * which driver takes the device, the device's own first again then; none given: the device's
-     * own first).
+     * The drivers to try, in order: "radv" (RADV, on an Exynos's Xclipse), "system" (the
+     * device's own), "turnip" (Turnip), each only where the package carries it. The one the last
+     * host that took a device had goes first, with this package and this system (`home`'s
+     * record, stamped: an update of either can change which driver takes the device; none
+     * given, or another stamp: RADV first where it may run, then the device's own, then Turnip).
      */
-    private static List<Boolean> drivers(Context c, File home) {
+    private static List<String> drivers(Context c, File home) {
         File libs = new File(c.getApplicationInfo().nativeLibraryDir);
-        boolean carried = new File(libs, TURNIP).exists() && new File(libs, SHIM).exists();
-        boolean last = carried && home != null
-                && Kernel.lines(new File(home, DRIVER)).equals(java.util.Arrays.asList("turnip", stamp(c)));
-        List<Boolean> order = new ArrayList<>();
-        order.add(last);
-        if (carried) order.add(!last);
+        boolean shim = new File(libs, SHIM).exists();
+        List<String> order = new ArrayList<>();
+        if (shim && new File(libs, RADV).exists() && xclipse()) order.add("radv");
+        order.add("system");
+        if (shim && new File(libs, TURNIP).exists()) order.add("turnip");
+        List<String> record = home == null ? Collections.<String>emptyList() : Kernel.lines(new File(home, DRIVER));
+        if (record.size() == 2 && record.get(1).equals(stamp(c)) && order.remove(record.get(0)))
+            order.add(0, record.get(0));
         return order;
     }
 
     /**
-     * The host's options for a driver: none for the device's own; for Turnip, --driver, and
+     * Whether this may be an Xclipse, which RADV takes: a Samsung SoC (Exynos) on Android 14 or
+     * later (the driver's floor), with a DRM render node and no Adreno's KGSL. A Mali Exynos
+     * passes too, and RADV finds no device there: the host ends, and the next driver is tried.
+     */
+    private static boolean xclipse() {
+        return android.os.Build.VERSION.SDK_INT >= 34
+                && "Samsung".equalsIgnoreCase(android.os.Build.SOC_MANUFACTURER)
+                && new File("/dev/dri/renderD128").exists()
+                && !new File("/dev/kgsl-3d0").exists();
+    }
+
+    /** A driver's name for the log. */
+    private static String name(String which) {
+        return which.equals("radv") ? "RADV" : which.equals("turnip") ? "Turnip" : "the device's driver";
+    }
+
+    /**
+     * The host's options for a driver: none for the device's own; for RADV, --driver with the
+     * driver's file named (the loader's default is Turnip's); for Turnip, --driver, and
      * Turnip's buffers uncompressed (TU_DEBUG=noubwc). What Turnip writes UBWC-compressed the
      * system's driver reads right only where both set TP_UBWC_FLAG_HINT alike, which the app
      * cannot read: where they differ (Mesa leaves it off for the Adreno 740, the system drivers of
@@ -192,17 +219,20 @@ final class Gpu {
      * the hint. gpu-host.args, after these, can turn compression back on where the firmware's
      * hint is known (docs/gpu/adreno-740-turnip.md).
      */
-    private static List<String> driver(Context c, boolean turnip) {
+    private static List<String> driver(Context c, String which) {
         List<String> o = new ArrayList<>();
-        if (!turnip) return o;
-        Collections.addAll(o, "--env", "TU_DEBUG=noubwc", "--driver", c.getApplicationInfo().nativeLibraryDir);
+        String libs = c.getApplicationInfo().nativeLibraryDir;
+        if (which.equals("radv"))
+            Collections.addAll(o, "--env", "IDROID_VULKAN_DRIVER_NAME=" + RADV, "--driver", libs);
+        else if (which.equals("turnip"))
+            Collections.addAll(o, "--env", "TU_DEBUG=noubwc", "--driver", libs);
         return o;
     }
 
     /** Records the driver that took the device, with this package's and this system's stamp. */
-    private static void remember(Context c, File home, boolean turnip) {
+    private static void remember(Context c, File home, String which) {
         if (home == null) return;
-        String record = (turnip ? "turnip" : "system") + "\n" + stamp(c) + "\n";
+        String record = which + "\n" + stamp(c) + "\n";
         try (OutputStream out = new FileOutputStream(new File(home, DRIVER))) {
             out.write(record.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) {

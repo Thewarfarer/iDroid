@@ -67,6 +67,16 @@ if [ -f build/gpu/host/bin/gpu-host ] && [ -d build/gpu/bundle/reims-graphics.bu
   else
     echo "build-apk.sh: no build/gpu/driver: no Turnip where the device's driver is below the floor"
   fi
+  # RADV for the Xclipse (scripts/fetch-radv.sh, fetched here where it is not yet), which the
+  # host takes on an Exynos through the same loader as Turnip, with its licenses (below).
+  [ -f build/gpu/radv/libvulkan_radeon.so ] || scripts/fetch-radv.sh ||
+    echo "build-apk.sh: RADV not fetched"
+  if [ -f build/gpu/radv/libvulkan_radeon.so ] && [ -f "$O/lib/arm64-v8a/libidroid_vulkan.so" ]; then
+    cp build/gpu/radv/libvulkan_radeon.so "$O/lib/arm64-v8a/"
+    (cd "$O" && zip -q base.apk lib/arm64-v8a/libvulkan_radeon.so)
+  else
+    echo "build-apk.sh: no build/gpu/radv: Samsung's driver on an Exynos"
+  fi
 else
   echo "build-apk.sh: no build/gpu: the app will draw on the CPU"
 fi
@@ -98,6 +108,12 @@ fi
 if [ -f "$O/lib/arm64-v8a/libvulkan_freedreno.so" ]; then
   mkdir -p "$O/assets"
   cat build/gpu/driver/LICENSES.txt >> "$O/assets/NOTICES.txt"
+  (cd "$O" && zip -q base.apk assets/NOTICES.txt)
+fi
+# And RADV's, where it carries that (above).
+if [ -f "$O/lib/arm64-v8a/libvulkan_radeon.so" ]; then
+  mkdir -p "$O/assets"
+  cat build/gpu/radv/LICENSES.txt >> "$O/assets/NOTICES.txt"
   (cd "$O" && zip -q base.apk assets/NOTICES.txt)
 fi
 if [ -f build/camera/ISP.mediacapture ]; then
