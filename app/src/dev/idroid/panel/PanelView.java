@@ -473,10 +473,14 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         int l, t, w, h;
         float alpha;
         synchronized (lock) {
-            l = Math.round(screen.left);
-            t = Math.round(screen.top);
-            w = Math.round(screen.width());
-            h = Math.round(screen.height());
+            // Out to whole pixels: the canvas under the layer draws to the panel's rectangle as it
+            // is, fractions and all, so a pixel row it touches that the layer did not cover shows
+            // what it drew there last. 1170 x 2532 fitted to 1080 x 2340 is 1.4 to 2338.6: rounded,
+            // the layer stopped at row 2337 and row 2338 showed a line of an old frame's colours.
+            l = (int) Math.floor(screen.left);
+            t = (int) Math.floor(screen.top);
+            w = (int) Math.ceil(screen.right) - l;
+            h = (int) Math.ceil(screen.bottom) - t;
             alpha = shown(SystemClock.uptimeMillis());
         }
         // A failure keeps the layer hidden here too: a relayout or a power update must not
